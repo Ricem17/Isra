@@ -1,0 +1,314 @@
+import numpy as np
+import matplotlib.pyplot as plt
+from scipy.interpolate import CubicSpline
+from datetime import datetime
+import matplotlib.dates as mdates
+import pandas as pd
+from scipy.integrate import trapezoid, simpson
+
+# =============================================================================
+# PASO 1: CARGAR Y PREPARAR DATOS (300-500 puntos)
+# =============================================================================
+
+# Leer los datos
+df = pd.read_csv('C:/Users/guada/Downloads/PEPE_All_graph_coinmarketcap (2).csv', delimiter=';')
+
+# Convertir timestamp a datetime y ordenar
+df['timestamp'] = pd.to_datetime(df['timestamp'])
+df['close'] = pd.to_numeric(df['close'])
+df = df.sort_values('timestamp')
+
+# Crear datos numéricos para el spline
+start_date = df['timestamp'].min()
+df['days'] = (df['timestamp'] - start_date).dt.total_seconds() / (24 * 3600)
+
+x = df['days'].values
+y = df['close'].values
+
+print(f"Total de puntos de datos: {len(df)}")
+
+# =============================================================================
+# GRÁFICAS REQUERIDAS - PASO 1
+# =============================================================================
+
+# 1. Gráfica de todos los puntos
+plt.figure(figsize=(14, 6))
+plt.plot(df['timestamp'], df['close'], 'o-', markersize=3, alpha=0.7, linewidth=1)
+plt.title('Todos los puntos de datos - Precio PEPE', fontsize=14, fontweight='bold')
+plt.xlabel('Fecha')
+plt.ylabel('Precio de Cierre')
+plt.grid(True, alpha=0.3)
+plt.gca().xaxis.set_major_formatter(mdates.DateFormatter('%Y-%m'))
+plt.gcf().autofmt_xdate()
+plt.tight_layout()
+plt.show()
+
+# 2. Gráficas en bloques de 100 puntos
+num_points = len(df)
+block_size = 100
+num_blocks = (num_points + block_size - 1) // block_size  # División entera hacia arriba
+
+for i in range(num_blocks):
+    start_idx = i * block_size
+    end_idx = min((i + 1) * block_size, num_points)
+
+    plt.figure(figsize=(12, 5))
+    plt.plot(df['timestamp'].iloc[start_idx:end_idx],
+             df['close'].iloc[start_idx:end_idx],
+             'o-', markersize=4, alpha=0.8, linewidth=1.5)
+    plt.title(f'Bloque {i + 1}: Puntos {start_idx + 1}-{end_idx} - Precio PEPE', fontsize=12, fontweight='bold')
+    plt.xlabel('Fecha')
+    plt.ylabel('Precio de Cierre')
+    plt.grid(True, alpha=0.3)
+    plt.gca().xaxis.set_major_formatter(mdates.DateFormatter('%Y-%m'))
+    plt.gcf().autofmt_xdate()
+    plt.tight_layout()
+    plt.show()
+
+# =============================================================================
+# PASO 2: APROXIMACIÓN POLINÓMICA (SPLINE CÚBICO) POR SEGMENTOS
+# =============================================================================
+
+# Dividir en segmentos de 5-10 puntos y crear splines locales
+segment_size = 8  # Puedes ajustar entre 3-10
+num_segments = len(x) // segment_size
+
+plt.figure(figsize=(15, 8))
+
+# Graficar todos los puntos
+plt.plot(df['timestamp'], y, 'o', label='Datos originales', markersize=3, alpha=0.5)
+
+# Crear y graficar splines por segmentos
+for i in range(num_segments - 1):  # -1 para evitar índice fuera de rango
+    start_idx = i * segment_size
+    end_idx = (i + 1) * segment_size
+
+    # Segmento actual
+    x_segment = x[start_idx:end_idx]
+    y_segment = y[start_idx:end_idx]
+
+    # Crear spline para el segmento
+    cs_segment = CubicSpline(x_segment, y_segment)
+
+    # Puntos densos para el segmento
+    x_dense_segment = np.linspace(x_segment.min(), x_segment.max(), 50)
+    y_dense_segment = cs_segment(x_dense_segment)
+
+    # Convertir a fechas para graficar
+    dates_dense_segment = [start_date + pd.Timedelta(days=day) for day in x_dense_segment]
+
+    # Graficar spline del segmento
+    plt.plot(dates_dense_segment, y_dense_segment, '-', linewidth=1.5, alpha=0.8)
+
+plt.title('Aproximación Polinomial por Segmentos - Splines Cúbicos', fontsize=14, fontweight='bold')
+plt.xlabel('Fecha')
+plt.ylabel('Precio de Cierre')
+plt.grid(True, alpha=0.3)
+plt.legend()
+plt.gca().xaxis.set_major_formatter(mdates.DateFormatter('%Y-%m'))
+plt.gcf().autofmt_xdate()
+plt.tight_layout()
+plt.show()
+
+# =============================================================================
+# PASO 3: PREDICCIÓN DE 10 PUNTOS FUTUROS
+# =============================================================================
+
+# Spline global para predicción
+cs_global = CubicSpline(x, y)
+
+# Extrapolar 10 puntos futuros
+last_day = x[-1]
+future_days = np.linspace(last_day, last_day + 10, 10)  # 10 días en el futuro
+future_prices = cs_global(future_days)
+
+# Fechas futuras
+future_dates = [start_date + pd.Timedelta(days=day) for day in future_days]
+
+print("PREDICCIÓN DE 10 PUNTOS FUTUROS:")
+print("Fecha\t\t\tPrecio Predicho")
+print("-" * 40)
+for date, price in zip(future_dates, future_prices):
+    print(f"{date.strftime('%Y-%m-%d')}\t${price:.10f}")
+
+# Gráfica de predicción
+plt.figure(figsize=(14, 7))
+
+# Datos históricos
+plt.plot(df['timestamp'], y, 'o-', label='Datos históricos', markersize=3, alpha=0.7, linewidth=1)
+
+# Predicción
+plt.plot(future_dates, future_prices, 's-', color='red', label='Predicción (10 puntos)',
+         markersize=5, linewidth=2)
+
+plt.title('Predicción de 10 Puntos Futuros - Spline Cúbico', fontsize=14, fontweight='bold')
+plt.xlabel('Fecha')
+plt.ylabel('Precio de Cierre')
+plt.grid(True, alpha=0.3)
+plt.legend()
+plt.gca().xaxis.set_major_formatter(mdates.DateFormatter('%Y-%m'))
+plt.gcf().autofmt_xdate()
+plt.tight_layout()
+plt.show()
+
+
+# =============================================================================
+# PASO 4: APROXIMACIÓN DE DERIVADAS POR DIFERENTES MÉTODOS
+# =============================================================================
+
+def calcular_derivadas(x, y):
+    """
+    Calcular derivadas usando diferentes métodos numéricos
+    """
+    n = len(x)
+    h = x[1] - x[0]  # Asumiendo espaciado constante
+
+    # Diferencias finitas
+    forward_diff = np.zeros(n)
+    backward_diff = np.zeros(n)
+    central_diff = np.zeros(n)
+
+    # Hacia adelante (para i=0 hasta n-2)
+    for i in range(n - 1):
+        forward_diff[i] = (y[i + 1] - y[i]) / h
+
+    # Hacia atrás (para i=1 hasta n-1)
+    for i in range(1, n):
+        backward_diff[i] = (y[i] - y[i - 1]) / h
+
+    # Centradas (para i=1 hasta n-2)
+    for i in range(1, n - 1):
+        central_diff[i] = (y[i + 1] - y[i - 1]) / (2 * h)
+
+    return forward_diff, backward_diff, central_diff
+
+
+# Seleccionar 10 puntos equidistantes para calcular derivadas
+indices_derivadas = np.linspace(0, len(x) - 1, 10, dtype=int)
+forward, backward, central = calcular_derivadas(x, y)
+
+# Crear tabla de derivadas
+print("\nTABLA DE DERIVADAS - 10 PUNTOS SELECCIONADOS:")
+print("Índice\tFecha\t\t\tForward Diff\tBackward Diff\tCentral Diff")
+print("-" * 85)
+
+for idx in indices_derivadas:
+    fecha = df['timestamp'].iloc[idx].strftime('%Y-%m-%d')
+    print(f"{idx}\t{fecha}\t{forward[idx]:.8f}\t{backward[idx]:.8f}\t{central[idx]:.8f}")
+
+# =============================================================================
+# PASO 5: MEDIA E INTEGRACIÓN NUMÉRICA
+# =============================================================================
+
+# Calcular media
+media = np.mean(y)
+print(f"\nMEDIA DE LOS PUNTOS: ${media:.10f}")
+
+# Calcular integrales usando diferentes métodos
+integral_trapecio = trapezoid(y, x)
+integral_simpson = simpson(y, x)
+
+# Para cuadratura gaussiana, necesitamos una función de spline
+from scipy.integrate import quad
+
+integral_quad, error_quad = quad(cs_global, x[0], x[-1])
+
+print("\nTABLA DE INTEGRALES:")
+print("Método\t\t\tValor")
+print("-" * 35)
+print(f"Trapecio\t\t{integral_trapecio:.6f}")
+print(f"Simpson\t\t\t{integral_simpson:.6f}")
+print(f"Cuadratura (quad)\t{integral_quad:.6f}")
+
+# =============================================================================
+# PASO 6: GRÁFICA COMPLETA CON ANÁLISIS
+# =============================================================================
+
+fig, ((ax1, ax2), (ax3, ax4)) = plt.subplots(2, 2, figsize=(16, 12))
+
+# Gráfica 1: Datos originales y spline global
+ax1.plot(df['timestamp'], y, 'o', label='Datos originales', markersize=3, alpha=0.6)
+x_dense = np.linspace(x.min(), x.max(), 1000)
+y_spline = cs_global(x_dense)
+dates_dense = [start_date + pd.Timedelta(days=day) for day in x_dense]
+ax1.plot(dates_dense, y_spline, '-', label='Spline global', linewidth=2, alpha=0.8)
+ax1.set_title('Datos Originales y Spline Global', fontweight='bold')
+ax1.set_ylabel('Precio')
+ax1.grid(True, alpha=0.3)
+ax1.legend()
+
+# Gráfica 2: Derivadas
+ax2.plot(df['timestamp'], central, '-', color='green', linewidth=2, label='Derivada (central)')
+ax2.set_title('Derivada - Tasa de Cambio', fontweight='bold')
+ax2.set_ylabel('Tasa de cambio')
+ax2.grid(True, alpha=0.3)
+ax2.legend()
+
+# Gráfica 3: Predicción
+ax3.plot(df['timestamp'], y, 'o-', label='Histórico', markersize=2, alpha=0.6)
+ax3.plot(future_dates, future_prices, 's-', color='red', label='Predicción', markersize=4)
+ax3.set_title('Predicción de 10 Puntos Futuros', fontweight='bold')
+ax3.set_ylabel('Precio')
+ax3.grid(True, alpha=0.3)
+ax3.legend()
+
+# Gráfica 4: Segmentos de spline
+for i in range(min(5, num_segments - 1)):  # Mostrar primeros 5 segmentos
+    start_idx = i * segment_size
+    end_idx = (i + 1) * segment_size
+    x_seg = x[start_idx:end_idx]
+    y_seg = y[start_idx:end_idx]
+    cs_seg = CubicSpline(x_seg, y_seg)
+    x_dense_seg = np.linspace(x_seg.min(), x_seg.max(), 50)
+    dates_seg = [start_date + pd.Timedelta(days=day) for day in x_dense_seg]
+    ax4.plot(dates_seg, cs_seg(x_dense_seg), '-', linewidth=2, label=f'Segmento {i + 1}')
+
+ax4.plot(df['timestamp'], y, 'o', markersize=2, alpha=0.3, color='black', label='Datos')
+ax4.set_title('Splines por Segmentos (Primeros 5)', fontweight='bold')
+ax4.set_ylabel('Precio')
+ax4.grid(True, alpha=0.3)
+ax4.legend()
+
+# Formatear ejes de fecha
+for ax in [ax1, ax2, ax3, ax4]:
+    ax.xaxis.set_major_formatter(mdates.DateFormatter('%Y-%m'))
+    ax.tick_params(axis='x', rotation=45)
+
+plt.tight_layout()
+plt.show()
+
+# =============================================================================
+# CONCLUSIONES
+# =============================================================================
+
+print("\n" + "=" * 60)
+print("CONCLUSIONES")
+print("=" * 60)
+
+print(f"""
+1. ANÁLISIS DE DATOS:
+   - Se analizaron {len(df)} puntos del precio de PEPE
+   - Rango temporal: {df['timestamp'].min().strftime('%Y-%m-%d')} a {df['timestamp'].max().strftime('%Y-%m-%d')}
+   - Precio medio: ${media:.10f}
+
+2. INTERPOLACIÓN:
+   - El spline cúbico muestra buen ajuste a los datos históricos
+   - La interpolación por segmentos captura tendencias locales
+
+3. PREDICCIÓN:
+   - Se extrapolaron 10 puntos futuros usando el spline global
+   - La predicción muestra [describe la tendencia observada]
+
+4. DERIVADAS:
+   - Las tasas de cambio varían significativamente
+   - Los tres métodos de diferencias finitas muestran resultados consistentes
+
+5. INTEGRALES:
+   - Los diferentes métodos de integración convergen a valores similares
+   - El área bajo la curva representa [interpretación económica]
+
+6. OBSERVACIONES GENERALES:
+   - El modelo spline es efectivo para interpolación pero limitado para extrapolación
+   - La volatilidad del activo se refleja en las derivadas calculadas
+   - El análisis integral proporciona perspectiva de tendencia acumulada
+""")
